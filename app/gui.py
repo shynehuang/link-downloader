@@ -1094,9 +1094,19 @@ class MainWindow(CloudMixin, PanMixin, TgMixin, SniffMixin, UpdateMixin, BiliMix
     def _ai_tick(self, asked):
         """asked：AI 工具请软件接手下载"""
         try:
+            if asked and self.pan.alive:
+                for request in self.ai.take_pan_handoffs(True):
+                    self._receive_pan_handoff(request)
             self.ai.tick(asked)
         except (OSError, ai_assistant.Problem) as e:        # 对方等一会儿没人接，会自己下
             self._append_log('warning', f'没能替 AI 工具下载：{type(e).__name__}')
+
+    def _receive_pan_handoff(self, request):
+        """把 MCP 交来的分享放进原生网盘解析页，始终等待用户亲自确认。"""
+        from link_agent.pan_handoff import receive as receive_pan_handoff
+
+        if receive_pan_handoff(self, request):
+            QTimer.singleShot(0, lambda: self.res_scroll.verticalScrollBar().setValue(0))
 
     def _show_from_tray(self):
         self.showNormal()

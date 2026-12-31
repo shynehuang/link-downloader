@@ -2033,6 +2033,12 @@ class PanMixin:
         self._pan_started = True
         if self.settings_panel is not None:
             self.settings_panel.refresh_pan_accounts()      # 设置开得早，还写着「正在启动」
+        for request in self.ai.take_pan_handoffs(True):
+            self._receive_pan_handoff(request)
+        pending = getattr(self, '_pending_pan_handoffs', [])
+        self._pending_pan_handoffs = []
+        for links in pending:
+            self._receive_pan_handoff({'links': links})
 
     def _pan_apply_proxy(self):
         """网盘和视频用同一个代理设置（网盘部分重启软件后生效）。"""

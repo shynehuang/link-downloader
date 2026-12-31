@@ -82,6 +82,12 @@ class Assistant:
             self.runtime.home.mkdir(parents=True, exist_ok=True)
             self._proc = self.runtime.start('app-resume' if self._live else 'app-drain')
 
+    def take_pan_handoffs(self, asked):
+        """AI 工具通过单实例事件交来的网盘分享，只取助手数据库里的交接记录。"""
+        if not asked:
+            return []
+        return Store(self.runtime).take_pan_handoffs()
+
     def _abandoned(self):
         now = time.monotonic()
         if now < self._look_at:

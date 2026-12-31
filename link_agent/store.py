@@ -36,6 +36,9 @@ CREATE INDEX IF NOT EXISTS jobs_state ON jobs(status, created);
 CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE, data BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS staging(id TEXT PRIMARY KEY, journal BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS runner(id INTEGER PRIMARY KEY CHECK(id=1), by_app INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS pan_handoffs(
+    id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, status TEXT NOT NULL,
+    created REAL NOT NULL, updated REAL NOT NULL, data BLOB NOT NULL);
 """
 
 
@@ -155,6 +158,35 @@ class Store:
         if not opened:
             result['notice'] = BY_CLIENT + '下载大文件前建议先打开软件。'
         return result
+
+    def enqueue_pan_handoff(self, links):
+        """只在助手自己的数据库里保存桌面端交接请求，不访问网盘数据目录。"""
+        fingerprint = hashlib.sha256(json.dumps(links, ensure_ascii=False, sort_keys=True,
+                                                separators=(',', ':')).encode()).hexdigest()
+        now = time.time()
+        with self.db(True) as db:
+            old = db.execute('SELECT id FROM pan_handoffs WHERE fingerprint=?', (fingerprint,)).fetchone()
+            if old:
+                return old['id'], False
+            key = 'h_' + secrets.token_hex(12)
+            db.execute('INSERT INTO pan_handoffs VALUES(?,?,?,?,?,?)',
+                       (key, fingerprint, 'pending', now, now, seal({'links': links})))
+            return key, True
+
+    def take_pan_handoffs(self):
+        """桌面端一次性领取待处理请求，重复领取不会再次弹出同一张卡。"""
+        with self.db(True) as db:
+            rows = db.execute("SELECT id,data FROM pan_handoffs WHERE status='pending' ORDER BY created").fetchall()
+            if not rows:
+                return []
+            now = time.time()
+            db.executemany("UPDATE pan_handoffs SET status='done',updated=? WHERE id=?",
+                           [(now, row['id']) for row in rows])
+            return [dict(id=row['id'], **unseal(row['data'])) for row in rows]
+
+    def remove_pan_handoff(self, key):
+        with self.db(True) as db:
+            db.execute("DELETE FROM pan_handoffs WHERE id=? AND status='pending'", (key,))
 
     def offer(self, key, db=None):
         if db is None:
